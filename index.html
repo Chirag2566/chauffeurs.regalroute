@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RegalRoute Chauffeurs Booking</title>
+
+<!-- Flatpickr Styles -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+
+<style>
+  body { font-family: Arial, sans-serif; background: #f5f5f5; padding: 20px; }
+  .container { max-width: 650px; margin: auto; background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 0 8px rgba(0,0,0,0.1);}
+  h2 { text-align: center; margin-bottom: 20px; }
+  label { font-weight: bold; margin-top: 10px; display: block; }
+  input, select, button, textarea { width: 100%; padding: 10px; margin-top: 5px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+  textarea { resize: vertical; }
+  button { cursor: pointer; font-size: 16px; }
+  #getQuote { background: #222; color: #fff; border: none; }
+  #getQuote:hover { background: #444; }
+  #bookNow { background: #28a745; color: white; border: none; display:none; }
+  #bookNow:hover { background: #218838; }
+  #quote { font-size: 18px; font-weight: bold; color: green; margin: 15px 0; white-space: pre-line; }
+  .note { font-size: 14px; color: #555; margin-top: 5px; }
+  /* Autocomplete dropdown styling */
+  .autocomplete-dropdown {
+    position: absolute;
+    background: white;
+    border: 1px solid #ccc;
+    z-index: 9999;
+    max-height: 200px;
+    overflow-y: auto;
+    width: 100%;
+    box-sizing: border-box;
+    border-radius: 0 0 4px 4px;
+  }
+  .autocomplete-item {
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+  .autocomplete-item:hover {
+    background-color: #f0f0f0;
+  }
+  .autocomplete-container {
+    position: relative;
+    width: 100%;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+<h2>RegalRoute Chauffeurs Booking</h2>
+
+<form id="bookingForm" action="https://formspree.io/f/mldlavlk" method="POST" autocomplete="off">
+
+  <!-- Customer Details -->
+  <label>Full Name</label>
+  <input type="text" name="Full Name" id="customerName" required />
+
+  <label>Mobile Number</label>
+  <input type="tel" name="Mobile Number" id="mobile" required pattern="[0-9+ ]+" placeholder="+995 5XX XXX XXX" />
+
+  <label>Email Address</label>
+  <input type="email" name="Email" id="email" required />
+
+  <!-- Service & Vehicle -->
+  <label>Service Type</label>
+  <select id="service" name="Service Type" required>
+    <option value="">Select service</option>
+    <option>Airport Transfers</option>
+    <option>Local Transfers</option>
+    <option>Event Chauffeuring</option>
+    <option>Hourly Services</option>
+  </select>
+
+  <label>Vehicle Type</label>
+  <select id="vehicle" name="Vehicle Type" required>
+    <option value="">Select vehicle</option>
+    <option>Business Class</option>
+    <option>First Class</option>
+    <option>Van</option>
+  </select>
+
+  <!-- Addresses -->
+  <label>Pickup Location</label>
+  <div class="autocomplete-container">
+    <input type="text" id="pickup" name="Pickup Location" required placeholder="Start typing and select from suggestions" />
+    <div id="pickup-dropdown" class="autocomplete-dropdown" style="display: none;"></div>
+  </div>
+
+  <label>Drop-off Location</label>
+  <div class="autocomplete-container">
+    <input type="text" id="dropoff" name="Drop-off Location" required placeholder="Start typing and select from suggestions" />
+    <div id="dropoff-dropdown" class="autocomplete-dropdown" style="display: none;"></div>
+  </div>
+
+  <div class="note">⏱ 15 minutes waiting is free; after that it will be chargeable.</div>
+
+  <!-- Date & Time -->
+  <label>Date & Time</label>
+  <input type="text" id="datetime" name="Booking Date & Time" required />
+
+  <!-- Special Request -->
+  <label>Special Request (Optional)</label>
+  <textarea id="specialRequest" name="Special Request" placeholder="Add any specific requirements..."></textarea>
+
+  <!-- Hidden fields -->
+  <input type="hidden" id="distanceMiles" name="Distance (miles)">
+  <input type="hidden" id="fareAmount" name="Estimated Fare (GEL)">
+  <input type="hidden" id="paymentID" name="Razorpay Payment ID">
+
+  <!-- Buttons -->
+  <button type="button" id="getQuote">Get Quote</button>
+  <button type="button" id="bookNow">Book Now</button>
+
+  <!-- Quote -->
+  <div id="quote"></div>
+</form>
+</div>
+
+<!-- JS Libraries -->
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+
+<script>
+const ORS_KEY = "eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjM4Nzk3YzNkMGYzMTRiM2Q5M2MxZDg2Yjk0ZTk2NjNjIiwiaCI6Im11cm11cjY0In0=";
+
+// Initialize Flatpickr
+flatpickr("#datetime",{enableTime:true,dateFormat:"Y-m-d H:i",minDate:"today"});
+
+// Rate card as before
+const rateCard = {
+  "Airport Transfers": { "Business Class": {base: 42, perMile: 6}, "First Class": {base: 65, perMile: 10}, "Van": {base: 55, perMile: 8} },
+  "Local Transfers":   { "Business Class": {base: 35, perMile: 6}, "First Class": {base: 55, perMile: 10}, "Van": {base: 45, perMile: 8} },
+  "Event Chauffeuring":{ "Business Class": {base: 40, perMile: 6}, "First Class": {base: 60, perMile: 10}, "Van": {base: 50, perMile: 8} },
+  "Hourly Services":   { "Business Class": {base: 38, perMile: 6}, "First Class": {base: 58, perMile: 10}, "Van": {base: 48, perMile: 8} }
+};
+
+// Store coordinates for pickup and dropoff in these variables
+let pickupCoords = null;
+let dropoffCoords = null;
+
+// Helper function to create and manage autocomplete for an input
+function setupORSAutocomplete(inputId, dropdownId, coordsSetter) {
+  const input = document.getElementById(inputId);
+  const dropdown = document.getElementById(dropdownId);
+
+  // Close dropdown when clicking outside
+  document.addEventListener('click', function(event) {
+    if (!dropdown.contains(event.target) && event.target !== input) {
+      dropdown.style.display = 'none';
+    }
+  });
+
+  input.addEventListener('input', async () => {
+    const val = input.value.trim();
+    coordsSetter(null); // Reset stored coordinates on new input
+
+    if (val.length < 3) {
+      dropdown.innerHTML = '';
+      dropdown.style.display = 'none';
+      return;
+    }
+
+    try {
+      const url = `https://api.openrouteservice.org/geocode/autocomplete?api_key=${ORS_KEY}&text=${encodeURIComponent(val)}&size=5`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("ORS autocomplete error");
+
+      const data = await res.json();
+      dropdown.innerHTML = '';
+
+      if (data.features && data.features.length > 0) {
+        data.features.forEach(feature => {
+          const div = document.createElement('div');
+          div.className = 'autocomplete-item';
+          div.textContent = feature.properties.label;
+          div.addEventListener('click', () => {
+            input.value = feature.properties.label;
+            coordsSetter(feature.geometry.coordinates); // Save [lon, lat]
+            dropdown.innerHTML = '';
+            dropdown.style.display = 'none';
+          });
+          dropdown.appendChild(div);
+        });
+        dropdown.style.display = 'block';
+      } else {
+        dropdown.style.display = 'none';
+      }
+    } catch (error) {
+      dropdown.innerHTML = '';
+      dropdown.style.display = 'none';
+      console.error(error);
+    }
+  });
+}
+
+// Setters for coordinates that update the outer variables
+function setPickupCoords(coords) {
+  pickupCoords = coords;
+}
+function setDropoffCoords(coords) {
+  dropoffCoords = coords;
+}
+
+// Setup autocomplete on inputs
+setupORSAutocomplete('pickup', 'pickup-dropdown', setPickupCoords);
+setupORSAutocomplete('dropoff', 'dropoff-dropdown', setDropoffCoords);
+
+// Calculate driving distance using ORS directions API
+async function getDrivingMiles(coords1, coords2) {
+  // coords are in [lon, lat]
+  const url = `https://api.openrouteservice.org/v2/directions/driving-car?api_key=${ORS_KEY}&start=${coords1[0]},${coords1[1]}&end=${coords2[0]},${coords2[1]}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('ORS directions API error');
+  const data = await res.json();
+  const meters = data.features[0].properties.segments[0].distance;
+  return meters / 1609.344; // convert meters to miles
+}
+
+// Calculate fare based on distance, service, vehicle
+function calcFare(dist, service, vehicle) {
+  const r = rateCard[service][vehicle];
+  const extraMiles = Math.max(0, dist - 5);
+  return r.base + (extraMiles * r.perMile);
+}
+
+// Handle Get Quote button click
+document.getElementById('getQuote').addEventListener('click', async () => {
+  const service = document.getElementById('service').value;
+  const vehicle = document.getElementById('vehicle').value;
+
+  if (!service || !vehicle || !pickupCoords || !dropoffCoords) {
+    alert('Please fill required fields and select addresses from suggestions.');
+    return;
+  }
+  try {
+    const dist = await getDrivingMiles(pickupCoords, dropoffCoords);
+    const fare = calcFare(dist, service, vehicle);
+
+    document.getElementById('distanceMiles').value = dist.toFixed(2);
+    document.getElementById('fareAmount').value = fare.toFixed(2);
+    document.getElementById('quote').innerText =
+      `Distance: ${dist.toFixed(2)} miles\nEstimated Fare: ${fare.toFixed(2)} GEL\n(15 min waiting included, extra charged after)`;
+
+    document.getElementById('bookNow').style.display = 'block';
+    document.getElementById('bookNow').dataset.amount = fare;
+  } catch (error) {
+    alert('Error calculating distance. Please try again.');
+    console.error(error);
+  }
+});
+
+// Razorpay payment handler & form submission
+document.getElementById('bookNow').addEventListener('click', () => {
+  const amount = document.getElementById('bookNow').dataset.amount;
+  const form = document.getElementById('bookingForm');
+
+  const options = {
+    key: 'rzp_live_lfij8ecbijnOul', // your live Razorpay key
+    amount: amount * 100,
+    currency: 'GEL',
+    name: 'RegalRoute Chauffeurs',
+    description: 'Chauffeur Booking Payment',
+    handler: function(response) {
+      document.getElementById('paymentID').value = response.razorpay_payment_id;
+
+      // Submit form to Formspree after payment
+      fetch(form.action, {
+        method: form.method,
+        body: new FormData(form),
+        headers: { 'Accept': 'application/json' }
+      }).then(r => {
+        if (r.ok) {
+          alert('Payment successful and booking details sent!');
+          form.reset();
+          document.getElementById('bookNow').style.display = 'none';
+          document.getElementById('quote').textContent = '';
+          pickupCoords = null;
+          dropoffCoords = null;
+        } else {
+          alert('Payment successful, but failed to send booking details.');
+        }
+      }).catch(() => alert('Error sending booking details.'));
+    },
+    theme: { color: '#3399cc' }
+  };
+
+  new Razorpay(options).open();
+});
+</script>
+
+</body>
+</html>
